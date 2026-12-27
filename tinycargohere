@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Tiny Cargo & Build</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; font-family: 'Segoe UI', system-ui, sans-serif; background: #1e293b; }
+    #game-container { width: 100%; height: 100%; position: relative; }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    /* Üst Bilgi Paneli */
+    #hud {
+      position: absolute; top: 12px; left: 12px; right: 12px;
+      display: flex; justify-content: space-between; align-items: flex-start;
+      pointer-events: none; z-index: 10;
+    }
+    .hud-box {
+      background: rgba(15, 23, 42, 0.8); backdrop-filter: blur(6px);
+      color: #fff; padding: 8px 14px; border-radius: 12px;
+      border: 1px solid rgba(255,255,255,0.15); font-weight: 600; font-size: 14px;
+      display: flex; gap: 12px; align-items: center; pointer-events: auto;
+    }
+    .badge-gold { color: #fbbf24; }
+    .badge-cargo { color: #38bdf8; }
+    .btn-small {
+      background: #334155; color: #fff; border: none; padding: 6px 10px;
+      border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 13px;
+    }
+    .btn-small:active { transform: scale(0.95); }
+
+    /* Mobil Dokunmatik Kontroller */
+    #touch-controls {
+      position: absolute; bottom: 20px; left: 16px; right: 16px;
+      display: flex; justify-content: space-between; align-items: flex-end;
+      pointer-events: none; z-index: 10;
+    }
+    .control-group { display: flex; gap: 12px; pointer-events: auto; }
+    .ctrl-btn {
+      width: 64px; height: 64px; border-radius: 50%;
+      background: rgba(255, 255, 255, 0.22); backdrop-filter: blur(4px);
+      border: 2px solid rgba(255,255,255,0.5); color: #fff;
+      font-size: 24px; font-weight: bold; display: flex;
+      align-items: center; justify-content: center; touch-action: none;
+    }
+    .ctrl-btn.active { background: rgba(56, 189, 248, 0.55); transform: scale(0.94); }
+    .ctrl-gas { width: 74px; height: 74px; background: rgba(34, 197, 94, 0.35); border-color: #4ade80; font-size: 16px; }
+    .ctrl-brake { background: rgba(239, 68, 68, 0.35); border-color: #f87171; font-size: 16px; }
+
+    /* Modallar (Başlangıç / Kazanma / Kaybetme / Mağaza / Reklam) */
+    .overlay {
+      position: absolute; inset: 0; background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(5px); display: flex; align-items: center; justify-content: center;
+      z-index: 20; padding: 16px;
+    }
+    .hidden { display: none !important; }
+    .card {
+      background: #0f172a; color: #fff; border-radius: 20px; padding: 24px;
+      width: 100%; max-width: 360px; text-align: center;
+      border: 1px solid rgba(255,255,255,0.15); box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+    }
+    .card h1, .card h2 { margin: 0 0 8px 0; color: #f8fafc; }
+    .card p { margin: 6px 0 18px 0; color: #cbd5e1; font-size: 14px; line-height: 1.4; }
+    .btn {
+      width: 100%; padding: 12px; border: none; border-radius: 12px;
+      font-size: 15px; font-weight: 700; cursor: pointer; margin-top: 8px;
+      transition: transform 0.1s;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn-primary { background: #3b82f6; color: #fff; }
+    .btn-success { background: #22c55e; color: #052e16; }
+    .btn-warning { background: #f59e0b; color: #451a03; }
+    .btn-secondary { background: #334155; color: #f8fafc; }
+
+    /* Mağaza Grid */
+    .shop-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0; }
+    .shop-item {
+      background: #1e293b; border-radius: 12px; padding: 10px;
+      border: 2px solid transparent; cursor: pointer;
+    }
+    .shop-item.selected { border-color: #38bdf8; }
+    .color-dot { width: 32px; height: 32px; border-radius: 50%; margin: 0 auto 6px auto; border: 2px solid #fff; }
+    .shop-price { font-size: 12px; color: #fbbf24; font-weight: 700; }
+
+    /* Reklam Simülasyonu */
+    .ad-spinner {
+      width: 40px; height: 40px; border: 4px solid rgba(255,255,255,0.2);
+      border-top-color: #fbbf24; border-radius: 50%; animation: spin 0.8s linear infinite;
+      margin: 12px auto;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+  <div id="game-container">
+    <div id="hud">
+      <div class="hud-box">
+        <span id="hud-level">Bölüm 1/10</span>
+        <span class="badge-cargo" id="hud-cargo">📦 2/2</span>
+        <span class="badge-gold" id="hud-coins">🪙 0</span>
+      </div>
+      <div class="hud-box">
+        <button class="btn-small" onclick="openShop()">🎨 Garaj</button>
+        <button class="btn-small" onclick="restartLevel()">↻</button>
+      </div>
+    </div>
+
+    <!-- Başlangıç Ekranı -->
+    <div id="screen-start" class="overlay">
+      <div class="card">
+        <h1>🚚 Tiny Cargo & Build</h1>
+        <p>Yükü düşürmeden atölye parkurunu geç ve bitişteki yapıyı tamamla!</p>
+        <button class="btn btn-success" onclick="startGame()">OYNA (Bölüm <span id="start-lvl">1</span>)</button>
+        <button class="btn btn-secondary" onclick="openShop()">🎨 Kamyonet Garajı</button>
+      </div>
+    </div>
+
+    <!-- Bölüm Tamamlandı Ekranı -->
+    <div id="screen-win" class="overlay hidden">
+      <div class="card">
+        <h2>🎉 İnşa Tamamlandı!</h2>
+        <p id="win-text">Yapı başarıyla kuruldu.</p>
+        <button class="btn btn-warning" id="btn-double-coins" onclick="claimDoubleReward()">📺 Reklam İzle & 2x Altın Al</button>
+        <button class="btn btn-success" onclick="nextLevel()">Sonraki Bölüm ➡</button>
+      </div>
+    </div>
+
+    <!-- Kaybetme Ekranı -->
+    <div id="screen-fail" class="overlay hidden">
+      <div class="card">
+        <h2>💥 Yükler Düştü!</h2>
+        <p id="fail-text">Dengeni kaybettin.</p>
+        <button class="btn btn-warning" onclick="reviveWithAd()">📺 Reklam İzle & Devam Et</button>
+        <button class="btn btn-primary" onclick="restartLevel()">Tekrar Dene</button>
+      </div>
+    </div>
+
+    <!-- Garaj / Mağaza Ekranı -->
+    <div id="screen-shop" class="overlay hidden">
+      <div class="card">
+        <h2>🎨 Kamyonet Garajı</h2>
+        <p>Altınların: <strong class="badge-gold" id="shop-coins">0</strong> 🪙</p>
+        <div class="shop-grid" id="shop-grid"></div>
+        <button class="btn btn-secondary" onclick="closeShop()">Kapat</button>
+      </div>
+    </div>
+
+    <!-- Ödüllü Reklam Simülasyon Ekranı -->
+    <div id="screen-ad" class="overlay hidden">
+      <div class="card">
+        <h2>📺 Reklam Oynatılıyor</h2>
+        <div class="ad-spinner"></div>
+        <p id="ad-timer-text">Ödül için 2 saniye...</p>
+      </div>
+    </div>
+
+    <!-- Dokunmatik Kontroller -->
+    <div id="touch-controls">
+      <div class="control-group">
+        <div class="ctrl-btn" id="btn-left">◀</div>
+        <div class="ctrl-btn" id="btn-right">▶</div>
+      </div>
+      <div class="control-group">
+        <div class="ctrl-btn ctrl-brake" id="btn-brake">FREN</div>
+        <div class="ctrl-btn ctrl-gas" id="btn-gas">GAZ</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // --- OYUN VERİLERİ VE KAYIT (localStorage) ---
+    const SAVE_KEY = 'tiny_cargo_build_save_v1';
+    const TRUCKS = [
+      { id: 'classic', name: 'Klasik Mavi', color: 0x2563eb, hex: '#2563eb', price: 0 },
+      { id: 'orange',  name: 'Atölye Turuncu', color: 0xf97316, hex: '#f97316', price: 150 },
+      { id: 'emerald', name: 'Orman Yeşil', color: 0x10b981, hex: '#10b981', price: 300 },
+      { id: 'gold',    name: 'Altın Usta', color: 0xfbbf24, hex: '#fbbf24', price: 600 }
+    ];
+
+    const LEVELS = [
+      { name: 'Çalışma Masası', length: 55, width: 6.5, cargoCount: 1, curveAmp: 0, bumpCount: 0, buildName: 'Ahşap Kutu Tabanı' },
+      { name: 'Cetvel Köprü', length: 65, width: 5.5, cargoCount: 2, curveAmp: 0, bumpCount: 1, buildName: 'Kutu Duvarları' },
+      { name: 'Kuş Evi Çatısı', length: 72, width: 5.0, cargoCount: 2, curveAmp: 1.5, bumpCount: 2, buildName: 'Kuş Evi' },
+      { name: 'Silgi Tümsekleri', length: 78, width: 4.8, cargoCount: 3, curveAmp: 1.8, bumpCount: 3, buildName: 'Köprü Ayağı' },
+      { name: 'Bant Rulosu Virajı', length: 85, width: 4.6, cargoCount: 2, curveAmp: 2.8, bumpCount: 2, buildName: 'Mini Fener' },
+      { name: 'Sallanan Raf', length: 90, width: 4.4, cargoCount: 3, curveAmp: 3.0, bumpCount: 3, buildName: 'Vinç Kulesi' },
+      { name: 'Cilalı Tepsi', length: 95, width: 4.2, cargoCount: 3, curveAmp: 3.2, bumpCount: 4, buildName: 'Masa Köprüsü' },
+      { name: 'Saat Mekanizması', length: 100, width: 4.0, cargoCount: 3, curveAmp: 3.5, bumpCount: 4, buildName: 'Oyuncak Saat' },
+      { name: 'Çatı Katı', length: 108, width: 3.8, cargoCount: 4, curveAmp: 3.8, bumpCount: 5, buildName: 'Minyatür Kulübe' },
+      { name: 'Dev Atölye Finali', length: 120, width: 3.8, cargoCount: 4, curveAmp: 4.2, bumpCount: 6, buildName: 'Mekanik Araba' }
+    ];
+
+    let saveData = JSON.parse(localStorage.getItem(SAVE_KEY)) || {
+      level: 1,
+      coins: 0,
+      owned: ['classic'],
+      selected: 'classic'
+    };
+
+    function persistSave() {
+      localStorage.setItem(SAVE_KEY, JSON.stringify(saveData));
+      updateHUD();
+    }
+
+    // --- THREE.JS SAHNE KURULUMU ---
+    const container = document.getElementById('game-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x93c5fd);
+    scene.fog = new THREE.Fog(0x93c5fd, 35, 110);
+
+    const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 200);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    container.appendChild(renderer.domElement);
+
+    // Işıklar
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 0.9);
+    scene.add(hemiLight);
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.85);
+    dirLight.position.set(18, 30, 15);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 1024;
+    dirLight.shadow.mapSize.height = 1024;
+    dirLight.shadow.camera.near = 2;
+    dirLight.shadow.camera.far = 120;
+    dirLight.shadow.camera.left = -25;
+    dirLight.shadow.camera.right = 25;
+    dirLight.shadow.camera.top = 25;
+    dirLight.shadow.camera.bottom = -25;
+    scene.add(dirLight);
+
+    // --- OYUN DURUMU ---
+    let gameState = 'start'; // start | playing | win | fail | ad
+    let truckGroup, truckBodyMesh, wheels = [];
+    let levelObjects = [];
+    let cargoItems = [];
+    let bumps = [];
+    let finishBuildGroup;
+    let currentLevelReward = 0;
+    let doubleClaimed = false;
+
+    // Fizik değişkenleri
+    let speed = 0;
+    let steerAngle = 0;
+    let truckYaw = 0;
+    let input = { left: false, right: false, gas: false, brake: false };
+
+    function getLevelConfig() {
+      const idx = Math.min(saveData.level - 1, LEVELS.length - 1);
+      return LEVELS[idx];
+    }
+
+    function getTrackCenterX(z, cfg) {
+      if (cfg.curveAmp === 0) return 0;
+      const progress = Math.max(0, Math.min(1, -z / cfg.length));
+      return Math.sin(progress * Math.PI * 2) * cfg.curveAmp;
+    }
+
+    // --- KAMYONET OLUŞTURMA ---
+    function createTruck() {
+      if (truckGroup) scene.remove(truckGroup);
+      truckGroup = new THREE.Group();
+
+      const truckInfo = TRUCKS.find(t => t.id === saveData.selected) || TRUCKS[0];
+
+      // Şasi / Taban
+      const chassisGeo = new THREE.BoxGeometry(1.7, 0.35, 3.2);
+      const chassisMat = new THREE.MeshStandardMaterial({ color: 0x334155 });
+      const chassis = new THREE.Mesh(chassisGeo, chassisMat);
+      chassis.position.y = 0.5;
+      chassis.castShadow = true;
+      truckGroup.add(chassis);
+
+      // Kabin (Ön)
+      const cabGeo = new THREE.BoxGeometry(1.6, 1.0, 1.25);
+      const cabMat = new THREE.MeshStandardMaterial({ color: truckInfo.color, roughness: 0.35 });
+      truckBodyMesh = new THREE.Mesh(cabGeo, cabMat);
+      truckBodyMesh.position.set(0, 1.1, -0.85);
+      truckBodyMesh.castShadow = true;
+      truckGroup.add(truckBodyMesh);
+
+      // Ön Cam
+      const windGeo = new THREE.BoxGeometry(1.42, 0.45, 0.1);
+      const windMat = new THREE.MeshStandardMaterial({ color: 0xbae6fd, roughness: 0.1 });
+      const wind = new THREE.Mesh(windGeo, windMat);
+      wind.position.set(0, 1.25, -1.46);
+      truckGroup.add(wind);
+
+      // Kasa Yan Korkulukları (Arka)
+      const railMat = new THREE.MeshStandardMaterial({ color: truckInfo.color });
+      const leftRail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.42, 1.75), railMat);
+      leftRail.position.set(-0.78, 0.85, 0.68);
+      leftRail.castShadow = true;
+      truckGroup.add(leftRail);
+
+      const rightRail = leftRail.clone();
+      rightRail.position.x = 0.78;
+      truckGroup.add(rightRail);
+
+      const backRail = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.32, 0.14), railMat);
+      backRail.position.set(0, 0.8, 1.5);
+      backRail.castShadow = true;
+      truckGroup.add(backRail);
+
+      // Tekerlekler
+      wheels = [];
+      const wheelGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.28, 16);
+      wheelGeo.rotateZ(Math.PI / 2);
+      const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111827 });
+      const wheelPos = [
+        [-0.9, 0.38, -1.0], [0.9, 0.38, -1.0],
+        [-0.9, 0.38, 0.95], [0.9, 0.38, 0.95]
+      ];
+      wheelPos.forEach(p => {
+        const w = new THREE.Mesh(wheelGeo, wheelMat);
+        w.position.set(...p);
+        w.castShadow = true;
+        truckGroup.add(w);
+        wheels.push(w);
+      });
+
+      truckGroup.position.set(0, 0, -2);
+      scene.add(truckGroup);
+    }
+
+    // --- BÖLÜM & PARKUR OLUŞTURMA ---
+    function clearLevel() {
+      levelObjects.forEach(obj => scene.remove(obj));
+      levelObjects = [];
+      cargoItems.forEach(c => truckGroup && truckGroup.remove(c.mesh));
+      cargoItems = [];
+      bumps = [];
+    }
+
+    function buildLevel() {
+      clearLevel();
+      const cfg = getLevelConfig();
+
+      // Parkur Parçaları (Cetvel / Ahşap Kalas)
+      const segments = 32;
+      const segLen = cfg.length / segments;
+      const woodMat = new THREE.MeshStandardMaterial({ color: 0xd9a066, roughness: 0.8 });
+      const stripeMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.9 });
+
+      for (let i = 0; i <= segments; i++) {
+        const z = -i * segLen;
+        const x = getTrackCenterX(z, cfg);
+        const plank = new THREE.Mesh(new THREE.BoxGeometry(cfg.width, 0.6, segLen + 0.35), i % 2 === 0 ? woodMat : stripeMat);
+        plank.position.set(x, -0.3, z);
+        plank.receiveShadow = true;
+        scene.add(plank);
+        levelObjects.push(plank);
+
+        // Yan dekoratif cetvel çizgileri
+        const edgeMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7 });
+        const edgeL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.65, 0.6), edgeMat);
+        edgeL.position.set(x - cfg.width / 2 + 0.1, -0.28, z);
+        scene.add(edgeL);
+        levelObjects.push(edgeL);
+      }
+
+      // Tümsekler (Silgi engelleri)
+      const bumpMat = new THREE.MeshStandardMaterial({ color: 0xec4899, roughness: 0.6 });
+      for (let b = 0; b < cfg.bumpCount; b++) {
+        const bz = -((b + 1) / (cfg.bumpCount + 1)) * (cfg.length - 10) - 5;
+        const bx = getTrackCenterX(bz, cfg) + (b % 2 === 0 ? -0.9 : 0.9);
+        const bump = new THREE.Mesh(new THREE.BoxGeometry(cfg.width * 0.45, 0.25, 1.1), bumpMat);
+        bump.position.set(bx, 0.12, bz);
+        bump.castShadow = true;
+        scene.add(bump);
+        levelObjects.push(bump);
+        bumps.push({ x: bx, z: bz, w: cfg.width * 0.45 });
+      }
+
+      // Bitiş Platformu ve İnşa Alanı
+      const endX = getTrackCenterX(-cfg.length, cfg);
+      const endPlatform = new THREE.Mesh(
+        new THREE.BoxGeometry(cfg.width + 4, 0.6, 10),
+        new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.7 })
+      );
+      endPlatform.position.set(endX, -0.3, -cfg.length - 4);
+      endPlatform.receiveShadow = true;
+      scene.add(endPlatform);
+      levelObjects.push(endPlatform);
+
+      // Bitişteki Yapı (Kazanınca renklenip büyür)
+      finishBuildGroup = new THREE.Group();
+      const baseBuild = new THREE.Mesh(
+        new THREE.BoxGeometry(3.2, 2.2, 3.2),
+        new THREE.MeshStandardMaterial({ color: 0xfde68a, transparent: true, opacity: 0.35 })
+      );
+      baseBuild.position.set(0, 1.1, 0);
+      finishBuildGroup.add(baseBuild);
+      const roofBuild = new THREE.Mesh(
+        new THREE.ConeGeometry(2.8, 1.8, 4),
+        new THREE.MeshStandardMaterial({ color: 0xef4444, transparent: true, opacity: 0.35 })
+      );
+      roofBuild.rotation.y = Math.PI / 4;
+      roofBuild.position.set(0, 3.0, 0);
+      finishBuildGroup.add(roofBuild);
+      finishBuildGroup.position.set(endX, 0, -cfg.length - 5.5);
+      scene.add(finishBuildGroup);
+      levelObjects.push(finishBuildGroup);
+
+      // Kamyoneti ve Kargoları sıfırla
+      createTruck();
+      speed = 0;
+      truckYaw = 0;
+      steerAngle = 0;
+
+      const cargoColors = [0xf59e0b, 0x06b6d4, 0xef4444, 0xeab308];
+      for (let c = 0; c < cfg.cargoCount; c++) {
+        const box = new THREE.Mesh(
+          new THREE.BoxGeometry(0.9, 0.7, 0.9),
+          new THREE.MeshStandardMaterial({ color: cargoColors[c % cargoColors.length], roughness: 0.4 })
+        );
+        box.position.set(0, 1.0 + c * 0.72, 0.7);
+        box.castShadow = true;
+        truckGroup.add(box);
+        cargoItems.push({
+          mesh: box,
+          offsetX: 0,
+          velX: 0,
+          dropped: false
+        });
+      }
+
+      updateHUD();
+    }
+
+    // --- KONTROL BAĞLANTILARI ---
+    window.addEventListener('keydown', e => {
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') input.left = true;
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') input.right = true;
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') input.gas = true;
+      if (e.code === 'ArrowDown' || e.code === 'KeyS') input.brake = true;
+    });
+    window.addEventListener('keyup', e => {
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') input.left = false;
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') input.right = false;
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') input.gas = false;
+      if (e.code === 'ArrowDown' || e.code === 'KeyS') input.brake = false;
+    });
+
+    function bindTouchBtn(id, key) {
+      const el = document.getElementById(id);
+      const on = e => { e.preventDefault(); input[key] = true; el.classList.add('active'); };
+      const off = e => { e.preventDefault(); input[key] = false; el.classList.remove('active'); };
+      el.addEventListener('touchstart', on, { passive: false });
+      el.addEventListener('touchend', off, { passive: false });
+      el.addEventListener('touchcancel', off, { passive: false });
+      el.addEventListener('mousedown', on);
+      el.addEventListener('mouseup', off);
+      el.addEventListener('mouseleave', off);
+    }
+    bindTouchBtn('btn-left', 'left');
+    bindTouchBtn('btn-right', 'right');
+    bindTouchBtn('btn-gas', 'gas');
+    bindTouchBtn('btn-brake', 'brake');
+
+    // --- ARAYÜZ VE REKLAM SİMÜLASYONU ---
+    function updateHUD() {
+      const alive = cargoItems.filter(c => !c.dropped).length;
+      document.getElementById('hud-level').textContent = `Bölüm ${saveData.level}/${LEVELS.length}`;
+      document.getElementById('hud-cargo').textContent = `📦 ${alive}/${cargoItems.length}`;
+      document.getElementById('hud-coins').textContent = `🪙 ${saveData.coins}`;
+      document.getElementById('start-lvl').textContent = saveData.level;
+    }
+
+    function showScreen(id) {
+      ['screen-start', 'screen-win', 'screen-fail', 'screen-shop', 'screen-ad'].forEach(s => {
+        document.getElementById(s).classList.toggle('hidden', s !== id);
+      });
+    }
+
+    function startGame() {
+      gameState = 'playing';
+      showScreen(null);
+    }
+
+    function restartLevel() {
+      buildLevel();
+      gameState = 'playing';
+      showScreen(null);
+    }
+
+    function nextLevel() {
+      saveData.level = Math.min(saveData.level + 1, LEVELS.length);
+      persistSave();
+      buildLevel();
+      gameState = 'playing';
+      showScreen(null);
+    }
+
+    // Play Store'a geçerken burada gerçek AdMob Rewarded API çağrılacak
+    function playRewardedAd(onReward) {
+      const prevState = gameState;
+      gameState = 'ad';
+      showScreen('screen-ad');
+      let left = 2;
+      document.getElementById('ad-timer-text').textContent = `Ödül için ${left} saniye...`;
+      const timer = setInterval(() => {
+        left--;
+        if (left > 0) {
+          document.getElementById('ad-timer-text').textContent = `Ödül için ${left} saniye...`;
+        } else {
+          clearInterval(timer);
+          gameState = prevState;
+          onReward();
+        }
+      }, 1000);
+    }
+
+    function claimDoubleReward() {
+      if (doubleClaimed) return;
+      playRewardedAd(() => {
+        doubleClaimed = true;
+        saveData.coins += currentLevelReward;
+        persistSave();
+        document.getElementById('btn-double-coins').disabled = true;
+        document.getElementById('btn-double-coins').textContent = '✅ 2x Altın Alındı!';
+        showScreen('screen-win');
+      });
+    }
+
+    function reviveWithAd() {
+      playRewardedAd(() => {
+        const cfg = getLevelConfig();
+        truckGroup.position.x = getTrackCenterX(truckGroup.position.z, cfg);
+        truckGroup.position.y = 0;
+        speed = 0;
+        truckYaw = 0;
+        cargoItems.forEach((c, idx) => {
+          c.dropped = false;
+          c.offsetX = 0;
+          c.velX = 0;
+          c.mesh.visible = true;
+          c.mesh.position.set(0, 1.0 + idx * 0.72, 0.7);
+          c.mesh.rotation.z = 0;
+        });
+        updateHUD();
+        gameState = 'playing';
+        showScreen(null);
+      });
+    }
+
+    function openShop() {
+      document.getElementById('shop-coins').textContent = saveData.coins;
+      const grid = document.getElementById('shop-grid');
+      grid.innerHTML = '';
+      TRUCKS.forEach(t => {
+        const owned = saveData.owned.includes(t.id);
+        const selected = saveData.selected === t.id;
+        const item = document.createElement('div');
+        item.className = 'shop-item' + (selected ? ' selected' : '');
+        item.innerHTML = `
+          <div class="color-dot" style="background:${t.hex}"></div>
+          <div style="font-size:13px;font-weight:600">${t.name}</div>
+          <div class="shop-price">${selected ? 'SEÇİLİ' : (owned ? 'SEÇ' : '🪙 ' + t.price)}</div>
+        `;
+        item.onclick = () => {
+          if (owned) {
+            saveData.selected = t.id;
+            persistSave();
+            createTruck();
+            buildLevel();
+            openShop();
+          } else if (saveData.coins >= t.price) {
+            saveData.coins -= t.price;
+            saveData.owned.push(t.id);
+            saveData.selected = t.id;
+            persistSave();
+            createTruck();
+            buildLevel();
+            openShop();
+          }
+        };
+        grid.appendChild(item);
+      });
+      showScreen('screen-shop');
+    }
+
+    function closeShop() {
+      showScreen(gameState === 'playing' ? null : 'screen-start');
+    }
+
+    // --- ANA OYUN DÖNGÜSÜ ---
+    let lastTime = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      if (gameState === 'playing') {
+        const cfg = getLevelConfig();
+
+        // Hızlanma / Fren
+        if (input.gas) speed += 16 * dt;
+        else if (input.brake) speed -= 24 * dt;
+        else speed *= 0.94;
+        speed = Math.max(-5, Math.min(16, speed));
+
+        // Yönlendirme
+        let steerInput = 0;
+        if (input.left) steerInput += 1;
+        if (input.right) steerInput -= 1;
+
+        if (Math.abs(speed) > 0.4) {
+          truckYaw += steerInput * 1.9 * dt * (speed >= 0 ? 1 : -1);
+          truckYaw = Math.max(-0.85, Math.min(0.85, truckYaw));
+        }
+
+        truckGroup.rotation.y = truckYaw;
+        truckGroup.position.x -= Math.sin(truckYaw) * speed * dt;
+        truckGroup.position.z -= Math.cos(truckYaw) * speed * dt;
+
+        // Tekerlek dönmesi
+        wheels.forEach(w => w.rotation.x -= speed * dt * 2.5);
+
+        // Tümsek çarpma kontrolü (kargoyu sarsar)
+        let bumpShake = 0;
+        bumps.forEach(b => {
+          if (Math.abs(truckGroup.position.z - b.z) < 0.7 && Math.abs(truckGroup.position.x - b.x) < b.w * 0.55) {
+            bumpShake = (Math.random() - 0.5) * 4.5;
+          }
+        });
+
+        // Kargo Denge Fiziği
+        let aliveCount = 0;
+        cargoItems.forEach((c, idx) => {
+          if (c.dropped) return;
+          const centrifugal = -steerInput * Math.abs(speed) * 0.14 * (1 + idx * 0.35);
+          c.velX += (centrifugal + bumpShake) * dt;
+          c.velX *= 0.92;
+          c.offsetX += c.velX * dt;
+          c.mesh.position.x = c.offsetX;
+          c.mesh.rotation.z = -c.offsetX * 0.65;
+
+          if (Math.abs(c.offsetX) > 1.05) {
+            c.dropped = true;
+            c.mesh.visible = false;
+            updateHUD();
+          } else {
+            aliveCount++;
+          }
+        });
+
+        // Yoldan çıkma veya tüm yüklerin düşmesi kontrolü
+        const trackX = getTrackCenterX(truckGroup.position.z, cfg);
+        const fellOff = Math.abs(truckGroup.position.x - trackX) > cfg.width / 2 + 0.5;
+        if (fellOff || aliveCount === 0) {
+          gameState = 'fail';
+          document.getElementById('fail-text').textContent = fellOff
+            ? 'Kamyonet köprüden düştü!'
+            : 'Tüm kargoları düşürdün!';
+          showScreen('screen-fail');
+        }
+
+        // Bitiş / İnşa Kontrolü
+        if (truckGroup.position.z <= -cfg.length) {
+          gameState = 'win';
+          doubleClaimed = false;
+          currentLevelReward = aliveCount * 50 + saveData.level * 20;
+          saveData.coins += currentLevelReward;
+          persistSave();
+
+          // Bitiş yapısını görünür ve parlak yap
+          finishBuildGroup.children.forEach(m => { m.material.opacity = 1; });
+          document.getElementById('btn-double-coins').disabled = false;
+          document.getElementById('btn-double-coins').textContent = `📺 Reklam İzle & +${currentLevelReward} Altın Al`;
+          document.getElementById('win-text').textContent = `${cfg.buildName} tamamlandı! Kazanılan: ${currentLevelReward} Altın`;
+          showScreen('screen-win');
+        }
+      }
+
+      // Kamera Takibi
+      if (truckGroup) {
+        const targetCamX = truckGroup.position.x * 0.7;
+        const targetCamZ = truckGroup.position.z + 9.5;
+        camera.position.x += (targetCamX - camera.position.x) * 0.1;
+        camera.position.y = 5.8;
+        camera.position.z += (targetCamZ - camera.position.z) * 0.12;
+        camera.lookAt(truckGroup.position.x, 0.8, truckGroup.position.z - 4.5);
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // Oyunu Başlat
+    buildLevel();
+    animate(performance.now());
+  </script>
+</body>
+</html>
